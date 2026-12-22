@@ -17,6 +17,7 @@
 ## ✨ 功能特性
 
 - **🛠️ 工具调用**：模型自主决定何时调用 `get_user_location` 和 `get_weather_for_location`
+- **🌍 真实定位与天气**：优先使用浏览器定位，未授权时回退 IP 定位；天气数据来自 Open-Meteo 实时接口
 - **🧭 运行时上下文**：通过 `ToolRuntime[Context]` 注入 `user_id`，敏感信息不经过模型生成
 - **🧠 对话记忆**：`InMemorySaver` 按 `thread_id` 保存上下文，支持多轮连续对话
 - **📦 结构化输出**：`ToolStrategy(ResponseFormat)` 返回可预测的字段，而不是自由文本
@@ -33,7 +34,7 @@ flowchart LR
     AG --> M[DeepSeek 模型<br/>init_chat_model]
     AG --> T1[get_user_location]
     AG --> T2[get_weather_for_location]
-    T1 -.读取 ToolRuntime Context.-> CTX[Context user_id=1]
+    T1 -.读取浏览器经纬度 / IP 定位.-> CTX[Context]
     AG <--> CP[InMemorySaver<br/>按 thread_id 记忆]
     AG --> R[ResponseFormat<br/>结构化输出]
     R --> API --> FE
@@ -132,7 +133,9 @@ evian/
 {
   "message": "我这里的天气怎么样？",
   "thread_id": "demo",
-  "user_id": "1"
+  "user_id": "1",
+  "latitude": 22.54,
+  "longitude": 114.05
 }
 ```
 
@@ -154,7 +157,7 @@ evian/
 }
 ```
 
-同一个 `thread_id` 连续请求即可体验上下文记忆。
+`latitude` / `longitude` 可选：前端在浏览器授权定位后会自动带上；不传时后端通过 IP 定位城市。同一个 `thread_id` 连续请求即可体验上下文记忆。
 
 ## 📚 这个项目演示了哪些 LangChain 概念？
 
@@ -169,7 +172,7 @@ evian/
 
 ## 🗺️ 后续可以做什么
 
-- [ ] 接入真实天气 API（替换示例中的固定返回值）
+- [x] 接入真实定位与天气 API（浏览器定位 / IP 定位 + Open-Meteo）
 - [ ] 流式输出（SSE / WebSocket），逐字展示模型思考与回答
 - [ ] 使用 SqliteSaver 持久化对话记忆
 - [ ] 增加更多工具：穿衣建议、空气质量、多城市对比

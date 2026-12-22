@@ -21,6 +21,8 @@ class ChatRequest(BaseModel):
     message: str
     thread_id: str = "demo"
     user_id: str = "1"
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 def extract_steps(messages: list) -> list[dict]:
@@ -85,15 +87,22 @@ def chat(req: ChatRequest) -> dict:
         result = wa.agent.invoke(
             {"messages": [{"role": "user", "content": req.message}]},
             config=config,
-            context=wa.Context(user_id=req.user_id),
+            context=wa.Context(
+                user_id=req.user_id,
+                latitude=req.latitude,
+                longitude=req.longitude,
+            ),
         )
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"智能体调用失败: {exc}") from exc
 
     structured = result.get("structured_response")
+    conditions = getattr(structured, "weather_conditions", None)
+    if str(conditions).strip().lower() in ("none", "null", ""):
+        conditions = None
     reply = {
         "punny_response": getattr(structured, "punny_response", str(structured)),
-        "weather_conditions": getattr(structured, "weather_conditions", None),
+        "weather_conditions": conditions,
     }
 
     all_messages = list(result.get("messages", []))

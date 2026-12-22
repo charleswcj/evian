@@ -9,10 +9,34 @@ const sendBtn = document.getElementById("send-btn");
 const resetBtn = document.getElementById("reset-btn");
 const threadPill = document.getElementById("thread-pill");
 const quickPrompts = document.getElementById("quick-prompts");
+const statusSub = document.getElementById("status-sub");
 
 let threadId = sessionStorage.getItem("aurora-thread") || makeThreadId();
 let busy = false;
 let particles = [];
+let userCoords = null;
+
+/* ---------- 浏览器定位（授权后优先使用，否则后端回退 IP 定位） ---------- */
+function requestLocation() {
+  if (!("geolocation" in navigator)) {
+    if (statusSub) statusSub.textContent = "在线 · 使用 IP 定位";
+    return;
+  }
+  navigator.geolocation.getCurrentPosition(
+    (position) => {
+      userCoords = {
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+      };
+      if (statusSub) statusSub.textContent = "在线 · 已获取浏览器定位";
+    },
+    () => {
+      if (statusSub) statusSub.textContent = "在线 · 使用 IP 定位";
+    },
+    { enableHighAccuracy: false, timeout: 6000, maximumAge: 600000 }
+  );
+}
+requestLocation();
 
 /* ---------- 背景粒子 ---------- */
 function makeThreadId() {
@@ -239,6 +263,7 @@ async function sendMessage(text) {
         message: content,
         thread_id: threadId,
         user_id: "1",
+        ...(userCoords || {}),
       }),
     });
 
