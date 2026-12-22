@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aurora Weather Agent · LangChain 天气智能体</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <canvas id="bg-canvas" aria-hidden="true"></canvas>
+  <div class="aurora aurora-1" aria-hidden="true"></div>
+  <div class="aurora aurora-2" aria-hidden="true"></div>
+  <div class="aurora aurora-3" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <circle cx="12" cy="12" r="4.2"></circle>
+          <path d="M12 2.5v2.2M12 19.3v2.2M4.2 12H2M22 12h-2.2M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"></path>
+        </svg>
+      </span>
+      <span class="brand-name">Aurora<span class="brand-dim">Weather</span></span>
+    </div>
+    <nav class="topnav">
+      <a href="https://github.com/charleswcj/evian" target="_blank" rel="noreferrer">GitHub 仓库</a>
+      <span class="nav-pill">LangChain · LangGraph</span>
+    </nav>
+  </header>
+
+  <main class="layout">
+    <section class="hero glass reveal">
+      <div class="eyebrow"><span class="pulse-dot"></span>AI Agent Studio</div>
+      <h1>让天气<br /><span class="gradient-text">说点双关语</span></h1>
+      <p class="lead">
+        一个基于 <strong>LangChain</strong> 与 <strong>LangGraph</strong> 构建的生产级示例智能体：
+        自动定位你的城市、调用工具查询天气，并以结构化格式给出幽默回答。
+      </p>
+
+      <div class="orb-stage" aria-hidden="true">
+        <div class="orb-ring ring-1"></div>
+        <div class="orb-ring ring-2"></div>
+        <div class="orb-glow"></div>
+        <svg class="weather-orb" viewBox="0 0 220 220" fill="none">
+          <defs>
+            <radialGradient id="sunGrad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#ffe9a8" />
+              <stop offset="55%" stop-color="#ffb347" />
+              <stop offset="100%" stop-color="#ff7a59" />
+            </radialGradient>
+            <linearGradient id="cloudGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#ffffff" />
+              <stop offset="100%" stop-color="#b9d6ff" />
+            </linearGradient>
+            <linearGradient id="rayGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#ffd77a" />
+              <stop offset="100%" stop-color="#ff8f6b" />
+            </linearGradient>
+          </defs>
+          <g class="sun-rays" transform="translate(110 96)">
+            <g stroke="url(#rayGrad)" stroke-width="4" stroke-linecap="round">
+              <line x1="0" y1="-78" x2="0" y2="-62" />
+              <line x1="55" y1="-55" x2="44" y2="-44" />
+              <line x1="78" y1="0" x2="62" y2="0" />
+              <line x1="55" y1="55" x2="44" y2="44" />
+              <line x1="0" y1="78" x2="0" y2="62" />
+              <line x1="-55" y1="55" x2="-44" y2="44" />
+              <line x1="-78" y1="0" x2="-62" y2="0" />
+              <line x1="-55" y1="-55" x2="-44" y2="-44" />
+            </g>
+          </g>
+          <circle class="sun-core" cx="110" cy="96" r="44" fill="url(#sunGrad)" />
+          <g class="cloud-float">
+            <path d="M62 160c-15 0-27-11-27-25s12-25 27-25c4-17 19-29 37-29 20 0 37 14 40 33 13 2 23 13 23 25 0 13-11 21-24 21H62z" fill="url(#cloudGrad)" opacity="0.95" />
+            <path d="M92 152c8 0 14-5 14-12" stroke="#8fb6e8" stroke-width="4" stroke-linecap="round" opacity="0.5" />
+          </g>
+          <g class="rain-drops" stroke="#8fd6ff" stroke-width="3" stroke-linecap="round" opacity="0.8">
+            <line x1="76" y1="176" x2="72" y2="190" />
+            <line x1="102" y1="178" x2="98" y2="194" />
+            <line x1="128" y1="176" x2="124" y2="190" />
+            <line x1="150" y1="170" x2="147" y2="182" />
+          </g>
+        </svg>
+      </div>
+
+      <div class="feature-grid">
+        <div class="feature">
+          <span class="feature-icon">🛠️</span>
+          <div>
+            <h3>工具调用</h3>
+            <p>模型自主决定何时查询位置与天气</p>
+          </div>
+        </div>
+        <div class="feature">
+          <span class="feature-icon">🧭</span>
+          <div>
+            <h3>运行时上下文</h3>
+            <p>通过 ToolRuntime 安全注入用户身份</p>
+          </div>
+        </div>
+        <div class="feature">
+          <span class="feature-icon">🧠</span>
+          <div>
+            <h3>对话记忆</h3>
+            <p>同一 thread 内保持上下文连续</p>
+          </div>
+        </div>
+        <div class="feature">
+          <span class="feature-icon">📦</span>
+          <div>
+            <h3>结构化输出</h3>
+            <p>返回可预测的 ResponseFormat 对象</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="chat glass reveal delay-1">
+      <div class="chat-header">
+        <div class="chat-status">
+          <span class="status-dot"></span>
+          <div>
+            <h2>天气智能体</h2>
+            <p>在线 · 由 DeepSeek 驱动</p>
+          </div>
+        </div>
+        <div class="chat-actions">
+          <span class="thread-pill" id="thread-pill">thread · demo</span>
+          <button class="icon-btn" id="reset-btn" title="开始新对话" aria-label="开始新对话">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 12a9 9 0 1 0 3-6.7" />
+              <path d="M3 4v5h5" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="messages" id="messages">
+        <div class="welcome-card">
+          <div class="welcome-avatar">☀️</div>
+          <div class="welcome-body">
+            <p class="welcome-title">你好，我是 Aurora 天气智能体</p>
+            <p class="welcome-text">问我“我这里的天气怎么样？”，我会先定位你的城市，再给你一个带双关语的回答。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="quick-prompts" id="quick-prompts">
+        <button class="prompt-chip" type="button">我这里的天气怎么样？</button>
+        <button class="prompt-chip" type="button">北京今天天气如何？</button>
+        <button class="prompt-chip" type="button">上海会下雨吗？</button>
+      </div>
+
+      <form class="chat-form" id="chat-form">
+        <input
+          id="chat-input"
+          type="text"
+          placeholder="输入你的问题，例如：我这里的天气怎么样？"
+          autocomplete="off"
+          maxlength="500"
+        />
+        <button class="send-btn" type="submit" id="send-btn" aria-label="发送">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 2 11 13" />
+            <path d="M22 2 15 22l-4-9-9-4 20-7z" />
+          </svg>
+          <span>发送</span>
+        </button>
+      </form>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

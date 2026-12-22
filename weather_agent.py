@@ -41,16 +41,28 @@ def get_user_location(runtime: ToolRuntime[Context]) -> str:
 # 第 3 步：配置模型（Configure your model）
 # ============================================
 import json
+import os
 from pathlib import Path
 
 from langchain.chat_models import init_chat_model
 
 
 def load_claude_env() -> dict:
-    """从 ~/.claude/settings.json 读取模型与 API 配置，避免把密钥写死在代码里。"""
+    """读取模型与 API 配置。
+
+    优先使用 ~/.claude/settings.json 中的 env 配置，缺失时回退到系统环境变量，
+    避免把密钥写死在代码里。
+    """
+    env: dict = {}
     settings_path = Path.home() / ".claude" / "settings.json"
-    settings = json.loads(settings_path.read_text(encoding="utf-8"))
-    return settings.get("env", {})
+    if settings_path.exists():
+        settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        env.update(settings.get("env", {}))
+
+    for key in ("ANTHROPIC_MODEL", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"):
+        if not env.get(key) and os.environ.get(key):
+            env[key] = os.environ[key]
+    return env
 
 
 claude_env = load_claude_env()
@@ -100,24 +112,25 @@ agent = create_agent(
     checkpointer=checkpointer,
 )
 
-# thread_id 是给定对话的唯一标识符。
-config = {"configurable": {"thread_id": "1"}}
+if __name__ == "__main__":
+    # thread_id 是给定对话的唯一标识符。
+    config = {"configurable": {"thread_id": "1"}}
 
-print("=== 第 1 轮 ===")
-response = agent.invoke(
-    {"messages": [{"role": "user", "content": "我这里的天气怎么样？"}]},
-    config=config,
-    context=Context(user_id="1"),
-)
-print(response["structured_response"])
+    print("=== 第 1 轮 ===")
+    response = agent.invoke(
+        {"messages": [{"role": "user", "content": "我这里的天气怎么样？"}]},
+        config=config,
+        context=Context(user_id="1"),
+    )
+    print(response["structured_response"])
 
-# 使用相同的 thread_id 继续对话，智能体能记住上一轮内容。
-print("=== 第 2 轮（同一 thread_id） ===")
-response = agent.invoke(
-    {"messages": [{"role": "user", "content": "谢谢！"}]},
-    config=config,
-    context=Context(user_id="1"),
-)
-print(response["structured_response"])
+    # 使用相同的 thread_id 继续对话，智能体能记住上一轮内容。
+    print("=== 第 2 轮（同一 thread_id） ===")
+    response = agent.invoke(
+        {"messages": [{"role": "user", "content": "谢谢！"}]},
+        config=config,
+        context=Context(user_id="1"),
+    )
+    print(response["structured_response"])
 
 
