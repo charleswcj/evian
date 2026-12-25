@@ -22,6 +22,7 @@
 - **🧠 对话记忆**：`InMemorySaver` 按 `thread_id` 保存上下文，支持多轮连续对话
 - **📦 结构化输出**：`ToolStrategy(ResponseFormat)` 返回可预测的字段，而不是自由文本
 - **⚡ 流式输出（SSE）**：工具调用、工具结果与答案增量实时推送到前端，逐字呈现
+- **📚 知识库检索（RAG）**：按城市独立的 Markdown 知识库，BM25 中文检索，回答穿衣/气候建议并注明来源
 - **🎨 动效前端**：极光渐变背景、粒子动画、天气球、工具调用轨迹逐步播放、打字机输出
 - **⚡ 一键启动**：FastAPI 提供接口 + 静态页面，无需 Node.js 构建
 
@@ -106,6 +107,12 @@ python weather_agent.py
 evian/
 ├── app.py                 # FastAPI 后端：/api/chat、/api/chat/stream、/api/health、静态页面
 ├── weather_agent.py       # LangChain 天气智能体（模型、工具、记忆、结构化输出）
+├── agent/
+│   └── tools/
+│       ├── weather.py     # 实时天气与定位工具（Open-Meteo / 浏览器定位 / IP 定位）
+│       └── knowledge.py   # 城市知识库 BM25 检索工具
+├── knowledge/cities/      # 深圳/北京/上海/广州 气候与穿衣指南
+├── tests/test_tools.py    # 工具层单元测试（pytest）
 ├── langgraph_demo.py      # LangGraph 最简 StateGraph 入门示例
 ├── static/
 │   ├── index.html         # 前端页面
@@ -172,6 +179,22 @@ evian/
 | `final` | `{"reply": {...}, "thread_id": "..."}` | 完整结构化结果，用于收尾与兜底校正 |
 | `error` | `{"message": "..."}` | 调用失败原因 |
 
+## 📚 知识库检索（RAG）
+
+知识库位于 `knowledge/cities/*.md`，每个城市一个独立文件。`agent/tools/knowledge.py` 负责：
+
+1. `TextLoader` 读取 Markdown，`RecursiveCharacterTextSplitter(350, 50)` 切分为 chunk；
+2. 中文分词（单字 + 双字组合）后构建 `BM25Retriever(k=2)`；
+3. 暴露为 `search_knowledge` 工具，模型在回答穿衣、气候、出行建议时自动调用并注明来源。
+
+新增城市：在 `knowledge/cities/` 新建 `<拼音>.md`，并在 `CITY_NAMES` 映射中补充中文名即可。
+
+运行工具测试：
+
+```bash
+.venv\Scripts\python.exe -m pytest -q
+```
+
 ## 📚 这个项目演示了哪些 LangChain 概念？
 
 | 概念 | 代码位置 | 作用 |
@@ -183,11 +206,14 @@ evian/
 | `InMemorySaver` | `weather_agent.py` | 按 `thread_id` 保存多轮对话状态 |
 | `ToolStrategy` + `ResponseFormat` | `weather_agent.py` | 约束最终回答为结构化字段 |
 | `agent.stream` + SSE | `app.py` | 流式推送模型输出与工具事件 |
+| `TextLoader` + `RecursiveCharacterTextSplitter` | `agent/tools/knowledge.py` | 加载并切分知识库为 chunk |
+| `BM25Retriever` + 中文分词 | `agent/tools/knowledge.py` | 关键词检索城市穿衣/气候知识 |
 
 ## 🗺️ 后续可以做什么
 
 - [x] 接入真实定位与天气 API（浏览器定位 / IP 定位 + Open-Meteo）
 - [x] 流式输出（SSE），逐字展示工具调用过程与回答
+- [x] 城市气候知识库 RAG（BM25 检索 + 来源标注）
 - [ ] 使用 SqliteSaver 持久化对话记忆
 - [ ] 增加更多工具：穿衣建议、空气质量、多城市对比
 - [ ] 部署到云端（Docker / Railway / Render）
