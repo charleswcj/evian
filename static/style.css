@@ -723,6 +723,7 @@ body {
 .answer-text {
   font-size: 14px;
   line-height: 1.7;
+  white-space: pre-wrap;
 }
 
 .weather-chip {
@@ -957,5 +958,19 @@ body {
     animation-iteration-count: 1 !important;
     animation-delay: 0ms !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* 流式输出光标 */
+.answer-text.streaming::after {
+  content: "▍";
+  margin-left: 2px;
+  color: var(--accent);
+  animation: caretBlink 0.9s steps(1) infinite;
+}
+
+@keyframes caretBlink {
+  50% {
+    opacity: 0;
   }
 }

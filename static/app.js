@@ -97,8 +97,6 @@ initParticles();
 drawParticles();
 
 /* ---------- 工具函数 ---------- */
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
 function scrollToBottom() {
   messagesEl.scrollTop = messagesEl.scrollHeight;
 }
@@ -110,8 +108,16 @@ function el(tag, className, text) {
   return node;
 }
 
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
 function formatArgs(args) {
-  if (!args || Object.keys(args).length === 0) return "{}";
+  if (!args || Object.keys(args).length === 0) return "";
   return JSON.stringify(args);
 }
 
@@ -127,20 +133,6 @@ function appendUserMessage(text) {
   scrollToBottom();
 }
 
-function appendTyping() {
-  const msg = el("div", "msg assistant");
-  msg.dataset.typing = "true";
-  const avatar = el("div", "msg-avatar", "☀️");
-  const body = el("div", "assistant-body");
-  const typing = el("div", "typing");
-  typing.append(el("span"), el("span"), el("span"));
-  body.appendChild(typing);
-  msg.append(avatar, body);
-  messagesEl.appendChild(msg);
-  scrollToBottom();
-  return msg;
-}
-
 function appendErrorMessage(text) {
   const msg = el("div", "msg assistant");
   const avatar = el("div", "msg-avatar", "⚠️");
@@ -154,15 +146,16 @@ function appendErrorMessage(text) {
 
 function createStep(step, index) {
   const node = el("div", "step");
-  node.style.animationDelay = `${index * 0.08}s`;
+  node.style.animationDelay = `${index * 0.05}s`;
 
   if (step.type === "tool_call") {
+    const args = formatArgs(step.args);
     node.innerHTML =
       '<span class="step-icon">🛠️</span><span>调用工具 <strong>' +
       escapeHtml(step.name) +
-      '</strong> <code>' +
-      escapeHtml(formatArgs(step.args)) +
-      "</code></span>";
+      "</strong>" +
+      (args ? " <code>" + escapeHtml(args) + "</code>" : "") +
+      "</span>";
   } else {
     node.innerHTML =
       '<span class="step-icon">✅</span><span><strong>' +
@@ -174,75 +167,75 @@ function createStep(step, index) {
   return node;
 }
 
-function escapeHtml(value) {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
-async function typeText(node, text) {
-  node.textContent = "";
-  const chars = Array.from(text || "");
-  for (let i = 0; i < chars.length; i += 1) {
-    node.textContent += chars[i];
-    if (i % 2 === 0) {
-      scrollToBottom();
-      await sleep(18);
-    }
-  }
-}
-
-async function renderAssistant(data) {
-  const typingMsg = messagesEl.querySelector('[data-typing="true"]');
-  if (typingMsg) typingMsg.remove();
-
+/* ---------- 流式消息容器 ---------- */
+function createStreamMessage() {
   const msg = el("div", "msg assistant");
-  msg.style.animationDelay = "0.05s";
   const avatar = el("div", "msg-avatar", "☀️");
   const body = el("div", "assistant-body");
-
-  const steps = (data.steps || []).filter(
-    (s) => s.type === "tool_call" || s.type === "tool_result"
-  );
-
-  if (steps.length > 0) {
-    const stepsNode = el("div", "steps");
-    body.appendChild(stepsNode);
-    msg.append(avatar, body);
-    messagesEl.appendChild(msg);
-    scrollToBottom();
-
-    for (let i = 0; i < steps.length; i += 1) {
-      const stepNode = createStep(steps[i], i);
-      stepsNode.appendChild(stepNode);
-      scrollToBottom();
-      await sleep(420);
-    }
-  }
-
+  const stepsNode = el("div", "steps");
   const card = el("div", "answer-card");
   const label = el("div", "answer-label", "✦ Structured Response");
-  const answerText = el("div", "answer-text");
+  const answerText = el("div", "answer-text streaming");
   card.append(label, answerText);
+  body.append(stepsNode, card);
+  msg.append(avatar, body);
+  messagesEl.appendChild(msg);
+  scrollToBottom();
+  return { msg, body, stepsNode, card, answerText, stepCount: 0 };
+}
 
-  const conditions = data.reply && data.reply.weather_conditions;
-  let chip = null;
-  if (conditions) {
-    chip = el("div", "weather-chip", "🌤 天气状况 · " + conditions);
-    card.appendChild(chip);
-  }
+function appendStep(ui, step) {
+  ui.stepsNode.appendChild(createStep(step, ui.stepCount));
+  ui.stepCount += 1;
+  scrollToBottom();
+}
 
-  body.appendChild(card);
-  if (!msg.parentNode) {
-    msg.append(avatar, body);
-    messagesEl.appendChild(msg);
+function finalizeStream(ui, reply) {
+  const answer = reply && reply.answer ? reply.answer : "";
+  if (answer) ui.answerText.textContent = answer;
+  ui.answerText.classList.remove("streaming");
+  if (!ui.stepsNode.childElementCount) ui.stepsNode.remove();
+  const conditions = reply && reply.weather_conditions;
+  if (conditions && !ui.card.querySelector(".weather-chip")) {
+    ui.card.appendChild(el("div", "weather-chip", "🌤 天气状况 · " + conditions));
   }
   scrollToBottom();
+}
 
-  await typeText(answerText, (data.reply && data.reply.punny_response) || "（无回复）");
-  scrollToBottom();
+/* ---------- SSE 解析 ---------- */
+async function readSSE(response, onEvent) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+
+  const dispatch = (block) => {
+    let event = "message";
+    const dataLines = [];
+    for (const line of block.split("\n")) {
+      if (line.startsWith("event:")) event = line.slice(6).trim();
+      else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+    }
+    if (!dataLines.length) return;
+    try {
+      onEvent(event, JSON.parse(dataLines.join("\n")));
+    } catch (_) {
+      /* 忽略无法解析的事件 */
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true }).replaceAll("\r\n", "\n");
+    let index;
+    while ((index = buffer.indexOf("\n\n")) !== -1) {
+      const block = buffer.slice(0, index);
+      buffer = buffer.slice(index + 2);
+      dispatch(block);
+    }
+  }
+  buffer += decoder.decode();
+  if (buffer.trim()) dispatch(buffer);
 }
 
 /* ---------- 发送流程 ---------- */
@@ -253,10 +246,10 @@ async function sendMessage(text) {
   busy = true;
   sendBtn.disabled = true;
   appendUserMessage(content);
-  const typingMsg = appendTyping();
+  const ui = createStreamMessage();
 
   try {
-    const res = await fetch("/api/chat", {
+    const res = await fetch("/api/chat/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -267,7 +260,7 @@ async function sendMessage(text) {
       }),
     });
 
-    if (!res.ok) {
+    if (!res.ok || !res.body) {
       let detail = `请求失败 (${res.status})`;
       try {
         const payload = await res.json();
@@ -278,11 +271,35 @@ async function sendMessage(text) {
       throw new Error(detail);
     }
 
-    const data = await res.json();
-    await renderAssistant(data);
+    let gotFinal = false;
+    let streamError = "";
+
+    await readSSE(res, (event, data) => {
+      if (event === "tool_call") {
+        appendStep(ui, { type: "tool_call", name: data.name, args: data.args });
+      } else if (event === "tool_result") {
+        appendStep(ui, { type: "tool_result", name: data.name, content: data.content });
+      } else if (event === "delta") {
+        ui.answerText.textContent += data.text || "";
+        scrollToBottom();
+      } else if (event === "final") {
+        gotFinal = true;
+        finalizeStream(ui, data.reply);
+      } else if (event === "error") {
+        streamError = data.message || "流式响应出错";
+      }
+    });
+
+    if (streamError) throw new Error(streamError);
+    if (!gotFinal) throw new Error("流式响应意外中断");
   } catch (err) {
-    if (typingMsg && typingMsg.parentNode) typingMsg.remove();
-    appendErrorMessage("出错了：" + (err && err.message ? err.message : String(err)));
+    const hasContent = ui.answerText.textContent.trim() || ui.stepCount > 0;
+    if (!hasContent) {
+      ui.msg.remove();
+      appendErrorMessage("出错了：" + (err && err.message ? err.message : String(err)));
+    } else {
+      appendErrorMessage("出错了：" + (err && err.message ? err.message : String(err)));
+    }
   } finally {
     busy = false;
     sendBtn.disabled = false;
@@ -313,7 +330,7 @@ resetBtn.addEventListener("click", () => {
       <div class="welcome-avatar">☀️</div>
       <div class="welcome-body">
         <p class="welcome-title">已开启新对话</p>
-        <p class="welcome-text">告诉我你的位置或城市，我会给你一个带双关语的天气回答。</p>
+        <p class="welcome-text">告诉我你的位置或城市，我会基于实时数据给出准确的天气报告。</p>
       </div>
     </div>`;
   input.focus();

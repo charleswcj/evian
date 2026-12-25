@@ -2,7 +2,7 @@
 
 # Aurora Weather Agent
 
-> 一个基于 **LangChain + LangGraph + DeepSeek** 的天气智能体学习项目：会定位用户城市、自动调用工具查询天气、按固定格式输出双关语回答，并带有一个可交互的动效前端。
+> 一个基于 **LangChain + LangGraph + DeepSeek** 的天气智能体学习项目：会定位用户城市、自动调用真实天气接口、按固定格式输出客观准确的天气报告，并带有一个支持流式输出的动效前端。
 
 <p>
   <img alt="Python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" />
@@ -21,6 +21,7 @@
 - **🧭 运行时上下文**：通过 `ToolRuntime[Context]` 注入 `user_id`，敏感信息不经过模型生成
 - **🧠 对话记忆**：`InMemorySaver` 按 `thread_id` 保存上下文，支持多轮连续对话
 - **📦 结构化输出**：`ToolStrategy(ResponseFormat)` 返回可预测的字段，而不是自由文本
+- **⚡ 流式输出（SSE）**：工具调用、工具结果与答案增量实时推送到前端，逐字呈现
 - **🎨 动效前端**：极光渐变背景、粒子动画、天气球、工具调用轨迹逐步播放、打字机输出
 - **⚡ 一键启动**：FastAPI 提供接口 + 静态页面，无需 Node.js 构建
 
@@ -29,7 +30,7 @@
 ```mermaid
 flowchart LR
     U[用户] --> FE[前端页面<br/>static/index.html]
-    FE -->|POST /api/chat| API[FastAPI<br/>app.py]
+    FE -->|POST /api/chat/stream SSE| API[FastAPI<br/>app.py]
     API --> AG[LangChain Agent<br/>create_agent]
     AG --> M[DeepSeek 模型<br/>init_chat_model]
     AG --> T1[get_user_location]
@@ -103,7 +104,7 @@ python weather_agent.py
 
 ```text
 evian/
-├── app.py                 # FastAPI 后端：/api/chat、/api/health、静态页面
+├── app.py                 # FastAPI 后端：/api/chat、/api/chat/stream、/api/health、静态页面
 ├── weather_agent.py       # LangChain 天气智能体（模型、工具、记忆、结构化输出）
 ├── langgraph_demo.py      # LangGraph 最简 StateGraph 入门示例
 ├── static/
@@ -144,20 +145,32 @@ evian/
 ```json
 {
   "reply": {
-    "punny_response": "好消息！佛罗里达的天气……",
-    "weather_conditions": "Sunny"
+    "answer": "深圳当前天气为阴，气温 18.5°C，相对湿度 60%，风速 8.2 km/h。",
+    "weather_conditions": "深圳：阴，18.5°C，湿度 60%，风速 8.2 km/h"
   },
   "steps": [
     { "type": "tool_call", "name": "get_user_location", "args": {} },
-    { "type": "tool_result", "name": "get_user_location", "content": "Florida" },
-    { "type": "tool_call", "name": "get_weather_for_location", "args": { "city": "Florida" } },
-    { "type": "tool_result", "name": "get_weather_for_location", "content": "It's always sunny in Florida!" }
+    { "type": "tool_result", "name": "get_user_location", "content": "深圳" },
+    { "type": "tool_call", "name": "get_weather_for_location", "args": { "city": "深圳" } },
+    { "type": "tool_result", "name": "get_weather_for_location", "content": "深圳：阴，气温 18.5°C……" }
   ],
   "thread_id": "demo"
 }
 ```
 
 `latitude` / `longitude` 可选：前端在浏览器授权定位后会自动带上；不传时后端通过 IP 定位城市。同一个 `thread_id` 连续请求即可体验上下文记忆。
+
+### `POST /api/chat/stream`（前端使用）
+
+同样的请求体，返回 `text/event-stream`，按顺序推送以下事件：
+
+| 事件 | 数据 | 说明 |
+| --- | --- | --- |
+| `tool_call` | `{"name": "...", "args": {}}` | 模型开始调用某个工具 |
+| `tool_result` | `{"name": "...", "content": "..."}` | 工具返回结果 |
+| `delta` | `{"text": "..."}` | 最终 `answer` 字段的增量文本 |
+| `final` | `{"reply": {...}, "thread_id": "..."}` | 完整结构化结果，用于收尾与兜底校正 |
+| `error` | `{"message": "..."}` | 调用失败原因 |
 
 ## 📚 这个项目演示了哪些 LangChain 概念？
 
@@ -169,11 +182,12 @@ evian/
 | `create_agent` | `weather_agent.py` | 组装模型、提示词、工具、记忆、输出格式 |
 | `InMemorySaver` | `weather_agent.py` | 按 `thread_id` 保存多轮对话状态 |
 | `ToolStrategy` + `ResponseFormat` | `weather_agent.py` | 约束最终回答为结构化字段 |
+| `agent.stream` + SSE | `app.py` | 流式推送模型输出与工具事件 |
 
 ## 🗺️ 后续可以做什么
 
 - [x] 接入真实定位与天气 API（浏览器定位 / IP 定位 + Open-Meteo）
-- [ ] 流式输出（SSE / WebSocket），逐字展示模型思考与回答
+- [x] 流式输出（SSE），逐字展示工具调用过程与回答
 - [ ] 使用 SqliteSaver 持久化对话记忆
 - [ ] 增加更多工具：穿衣建议、空气质量、多城市对比
 - [ ] 部署到云端（Docker / Railway / Render）
