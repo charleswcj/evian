@@ -16,3 +16,7 @@ Thumbs.db
 *.log
 # 本地环境变量
 .env
+
+# 本地实验与测试缓存
+scratch/
+.pytest_cache/
