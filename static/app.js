@@ -1,7 +1,5 @@
-/* Aurora Weather Agent 前端交互逻辑 */
+/* Aurora Data Agent 前端交互逻辑（精简版：对话 + 文件上传 + 可选 RAG 知识库） */
 
-const canvas = document.getElementById("bg-canvas");
-const ctx = canvas.getContext("2d");
 const messagesEl = document.getElementById("messages");
 const form = document.getElementById("chat-form");
 const input = document.getElementById("chat-input");
@@ -9,92 +7,51 @@ const sendBtn = document.getElementById("send-btn");
 const resetBtn = document.getElementById("reset-btn");
 const threadPill = document.getElementById("thread-pill");
 const quickPrompts = document.getElementById("quick-prompts");
-const statusSub = document.getElementById("status-sub");
+const themeBtn = document.getElementById("theme-btn");
+const menuBtn = document.getElementById("menu-btn");
+const sidebar = document.getElementById("sidebar");
+const sidebarBackdrop = document.getElementById("sidebar-backdrop");
+const sidebarNav = document.getElementById("sidebar-nav");
+const pageTitle = document.getElementById("page-title");
+const knowledgeBody = document.getElementById("knowledge-body");
+const chatAttachments = document.getElementById("chat-attachments");
+const chatFileUpload = document.getElementById("chat-file-upload");
+
+const initialWelcomeHTML = messagesEl.innerHTML;
 
 let threadId = sessionStorage.getItem("aurora-thread") || makeThreadId();
 let busy = false;
-let particles = [];
-let userCoords = null;
+let chatUploads = [];
 
-/* ---------- 浏览器定位（授权后优先使用，否则后端回退 IP 定位） ---------- */
-function requestLocation() {
-  if (!("geolocation" in navigator)) {
-    if (statusSub) statusSub.textContent = "在线 · 使用 IP 定位";
-    return;
-  }
-  navigator.geolocation.getCurrentPosition(
-    (position) => {
-      userCoords = {
-        latitude: position.coords.latitude,
-        longitude: position.coords.longitude,
-      };
-      if (statusSub) statusSub.textContent = "在线 · 已获取浏览器定位";
-    },
-    () => {
-      if (statusSub) statusSub.textContent = "在线 · 使用 IP 定位";
-    },
-    { enableHighAccuracy: false, timeout: 6000, maximumAge: 600000 }
-  );
+/* ---------- 主题 / 侧边栏 / RAG 开关 ---------- */
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem("aurora-theme", theme);
 }
-requestLocation();
+applyTheme(localStorage.getItem("aurora-theme") || "light");
 
-/* ---------- 背景粒子 ---------- */
+themeBtn.addEventListener("click", () => {
+  applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+});
+
+function closeSidebar() {
+  sidebar.classList.remove("open");
+  sidebarBackdrop.classList.remove("show");
+}
+
+menuBtn.addEventListener("click", () => {
+  sidebar.classList.toggle("open");
+  sidebarBackdrop.classList.toggle("show", sidebar.classList.contains("open"));
+});
+sidebarBackdrop.addEventListener("click", closeSidebar);
+
 function makeThreadId() {
   const id = "thread-" + Math.random().toString(36).slice(2, 8);
   sessionStorage.setItem("aurora-thread", id);
   return id;
 }
 
-function resizeCanvas() {
-  const dpr = window.devicePixelRatio || 1;
-  canvas.width = window.innerWidth * dpr;
-  canvas.height = window.innerHeight * dpr;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-}
-
-function initParticles() {
-  const count = Math.min(70, Math.floor(window.innerWidth / 22));
-  particles = Array.from({ length: count }, () => ({
-    x: Math.random() * window.innerWidth,
-    y: Math.random() * window.innerHeight,
-    r: Math.random() * 1.8 + 0.5,
-    vx: (Math.random() - 0.5) * 0.18,
-    vy: -(Math.random() * 0.25 + 0.05),
-    alpha: Math.random() * 0.5 + 0.15,
-    hue: [190, 260, 25][Math.floor(Math.random() * 3)],
-  }));
-}
-
-function drawParticles() {
-  ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-  for (const p of particles) {
-    p.x += p.vx;
-    p.y += p.vy;
-    if (p.y < -10) {
-      p.y = window.innerHeight + 10;
-      p.x = Math.random() * window.innerWidth;
-    }
-    if (p.x < -10) p.x = window.innerWidth + 10;
-    if (p.x > window.innerWidth + 10) p.x = -10;
-
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-    ctx.fillStyle = `hsla(${p.hue}, 90%, 75%, ${p.alpha})`;
-    ctx.shadowColor = `hsla(${p.hue}, 90%, 70%, 0.8)`;
-    ctx.shadowBlur = 8;
-    ctx.fill();
-  }
-  ctx.shadowBlur = 0;
-  requestAnimationFrame(drawParticles);
-}
-
-window.addEventListener("resize", () => {
-  resizeCanvas();
-  initParticles();
-});
-resizeCanvas();
-initParticles();
-drawParticles();
+threadPill.textContent = "thread · " + threadId.replace("thread-", "");
 
 /* ---------- 工具函数 ---------- */
 function scrollToBottom() {
@@ -109,7 +66,7 @@ function el(tag, className, text) {
 }
 
 function escapeHtml(value) {
-  return String(value)
+  return String(value ?? "")
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
@@ -121,24 +78,63 @@ function formatArgs(args) {
   return JSON.stringify(args);
 }
 
-threadPill.textContent = "thread · " + threadId.replace("thread-", "");
+async function fetchJSON(url, options) {
+  const res = await fetch(url, options);
+  let data = null;
+  try {
+    data = await res.json();
+  } catch (_) {
+    /* ignore */
+  }
+  if (!res.ok) throw new Error((data && data.detail) || "请求失败 (" + res.status + ")");
+  return data;
+}
 
-/* ---------- 消息渲染 ---------- */
+function currentView() {
+  const active = document.querySelector(".view.active");
+  return active ? active.id.replace("view-", "") : "chat";
+}
+
+/* ---------- 视图导航 ---------- */
+const VIEW_TITLES = { chat: "数据工作区助手", knowledge: "知识库" };
+
+function switchView(view) {
+  document.querySelectorAll(".nav-item").forEach((item) => {
+    item.classList.toggle("active", item.dataset.view === view);
+  });
+  document.querySelectorAll(".view").forEach((section) => {
+    section.classList.toggle("active", section.id === "view-" + view);
+  });
+  pageTitle.textContent = VIEW_TITLES[view] || "数据工作区助手";
+  closeSidebar();
+  if (view === "knowledge") loadKnowledge();
+}
+
+sidebarNav.addEventListener("click", (event) => {
+  const item = event.target.closest(".nav-item");
+  if (!item) return;
+  switchView(item.dataset.view);
+});
+
+/* ---------- 对话渲染 ---------- */
+function removeWelcome() {
+  const welcome = messagesEl.querySelector(".hero-welcome");
+  if (welcome) welcome.remove();
+}
+
 function appendUserMessage(text) {
+  removeWelcome();
   const msg = el("div", "msg user");
-  const avatar = el("div", "msg-avatar", "🧑");
-  const bubble = el("div", "bubble", text);
-  msg.append(avatar, bubble);
+  msg.appendChild(el("div", "bubble", text));
   messagesEl.appendChild(msg);
   scrollToBottom();
 }
 
 function appendErrorMessage(text) {
   const msg = el("div", "msg assistant");
-  const avatar = el("div", "msg-avatar", "⚠️");
+  const avatar = el("div", "msg-avatar", "✦");
   const body = el("div", "assistant-body");
-  const bubble = el("div", "bubble error-bubble", text);
-  body.appendChild(bubble);
+  body.appendChild(el("div", "error-bubble", text));
   msg.append(avatar, body);
   messagesEl.appendChild(msg);
   scrollToBottom();
@@ -146,8 +142,7 @@ function appendErrorMessage(text) {
 
 function createStep(step, index) {
   const node = el("div", "step");
-  node.style.animationDelay = `${index * 0.05}s`;
-
+  node.style.animationDelay = index * 0.05 + "s";
   if (step.type === "tool_call") {
     const args = formatArgs(step.args);
     node.innerHTML =
@@ -157,20 +152,25 @@ function createStep(step, index) {
       (args ? " <code>" + escapeHtml(args) + "</code>" : "") +
       "</span>";
   } else {
-    node.innerHTML =
-      '<span class="step-icon">✅</span><span><strong>' +
-      escapeHtml(step.name) +
-      "</strong> 返回：<code>" +
-      escapeHtml(step.content) +
-      "</code></span>";
+    const details = document.createElement("details");
+    details.className = "step-details";
+    const summary = document.createElement("summary");
+    summary.innerHTML =
+      '<span class="step-icon">✓</span><strong>' + escapeHtml(step.name) + "</strong> 返回结果";
+    const pre = document.createElement("pre");
+    pre.className = "step-result-content";
+    const content = String(step.content || "");
+    pre.textContent = content.length > 1200 ? content.slice(0, 1200) + "\n…（已截断）" : content;
+    details.append(summary, pre);
+    node.appendChild(details);
+    node.classList.add("step-result");
   }
   return node;
 }
 
-/* ---------- 流式消息容器 ---------- */
 function createStreamMessage() {
   const msg = el("div", "msg assistant");
-  const avatar = el("div", "msg-avatar", "☀️");
+  const avatar = el("div", "msg-avatar", "✦");
   const body = el("div", "assistant-body");
   const stepsNode = el("div", "steps");
   const card = el("div", "answer-card");
@@ -181,7 +181,7 @@ function createStreamMessage() {
   msg.append(avatar, body);
   messagesEl.appendChild(msg);
   scrollToBottom();
-  return { msg, body, stepsNode, card, answerText, stepCount: 0 };
+  return { msg, body, stepsNode, card, answerText, rawAnswer: "", stepCount: 0 };
 }
 
 function appendStep(ui, step) {
@@ -190,19 +190,35 @@ function appendStep(ui, step) {
   scrollToBottom();
 }
 
+function renderAnswer(ui, text) {
+  ui.rawAnswer = text || "";
+  try {
+    ui.answerText.innerHTML = window.renderMarkdown
+      ? window.renderMarkdown(ui.rawAnswer)
+      : escapeHtml(ui.rawAnswer).replaceAll("\n", "<br/>");
+  } catch (_) {
+    ui.answerText.textContent = ui.rawAnswer;
+  }
+}
+
 function finalizeStream(ui, reply) {
   const answer = reply && reply.answer ? reply.answer : "";
-  if (answer) ui.answerText.textContent = answer;
+  if (answer) renderAnswer(ui, answer);
   ui.answerText.classList.remove("streaming");
   if (!ui.stepsNode.childElementCount) ui.stepsNode.remove();
-  const conditions = reply && reply.weather_conditions;
-  if (conditions && !ui.card.querySelector(".weather-chip")) {
-    ui.card.appendChild(el("div", "weather-chip", "🌤 天气状况 · " + conditions));
+  const details = reply && reply.details;
+  if (details && !ui.card.querySelector(".weather-chip")) {
+    ui.card.appendChild(el("div", "weather-chip", "✦ 摘要 · " + details));
+  }
+  const citations = (reply && reply.citations) || [];
+  if (citations.length && !ui.card.querySelector(".citation-list")) {
+    const list = el("div", "citation-list");
+    citations.forEach((citation) => list.appendChild(el("span", "citation-chip", "📎 " + citation)));
+    ui.card.appendChild(list);
   }
   scrollToBottom();
 }
 
-/* ---------- SSE 解析 ---------- */
 async function readSSE(response, onEvent) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder("utf-8");
@@ -238,14 +254,56 @@ async function readSSE(response, onEvent) {
   if (buffer.trim()) dispatch(buffer);
 }
 
+/* ---------- 附件上传 ---------- */
+function renderAttachments() {
+  chatAttachments.innerHTML = "";
+  chatUploads.forEach((item, index) => {
+    const chip = el("span", "attachment-chip", "📎 " + item.path);
+    const remove = el("button", "", "✕");
+    remove.type = "button";
+    remove.title = "移除附件";
+    remove.addEventListener("click", () => {
+      chatUploads.splice(index, 1);
+      renderAttachments();
+    });
+    chip.appendChild(remove);
+    chatAttachments.appendChild(chip);
+  });
+}
+
+chatFileUpload.addEventListener("change", async () => {
+  const files = Array.from(chatFileUpload.files || []);
+  if (!files.length) return;
+  for (const file of files) {
+    const formData = new FormData();
+    formData.append("file", file);
+    try {
+      const data = await fetchJSON("/api/files/upload?path=", { method: "POST", body: formData });
+      chatUploads.push({ path: data.path });
+    } catch (err) {
+      alert("上传失败：" + err.message);
+    }
+  }
+  chatFileUpload.value = "";
+  renderAttachments();
+  input.focus();
+});
+
 /* ---------- 发送流程 ---------- */
 async function sendMessage(text) {
   const content = text.trim();
-  if (!content || busy) return;
+  if ((!content && chatUploads.length === 0) || busy) return;
 
+  if (currentView() !== "chat") switchView("chat");
   busy = true;
   sendBtn.disabled = true;
-  appendUserMessage(content);
+  const attachPrefix = chatUploads.length
+    ? "已上传文件：" + chatUploads.map((item) => item.path).join("、") + "\n"
+    : "";
+  const displayText = attachPrefix + (content || "请解析已上传的文件");
+  chatUploads = [];
+  renderAttachments();
+  appendUserMessage(displayText);
   const ui = createStreamMessage();
 
   try {
@@ -253,15 +311,14 @@ async function sendMessage(text) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        message: content,
+        message: displayText,
         thread_id: threadId,
         user_id: "1",
-        ...(userCoords || {}),
       }),
     });
 
     if (!res.ok || !res.body) {
-      let detail = `请求失败 (${res.status})`;
+      let detail = "请求失败 (" + res.status + ")";
       try {
         const payload = await res.json();
         if (payload.detail) detail = payload.detail;
@@ -280,7 +337,7 @@ async function sendMessage(text) {
       } else if (event === "tool_result") {
         appendStep(ui, { type: "tool_result", name: data.name, content: data.content });
       } else if (event === "delta") {
-        ui.answerText.textContent += data.text || "";
+        renderAnswer(ui, ui.rawAnswer + (data.text || ""));
         scrollToBottom();
       } else if (event === "final") {
         gotFinal = true;
@@ -294,12 +351,8 @@ async function sendMessage(text) {
     if (!gotFinal) throw new Error("流式响应意外中断");
   } catch (err) {
     const hasContent = ui.answerText.textContent.trim() || ui.stepCount > 0;
-    if (!hasContent) {
-      ui.msg.remove();
-      appendErrorMessage("出错了：" + (err && err.message ? err.message : String(err)));
-    } else {
-      appendErrorMessage("出错了：" + (err && err.message ? err.message : String(err)));
-    }
+    if (!hasContent) ui.msg.remove();
+    appendErrorMessage("出错了：" + (err && err.message ? err.message : String(err)));
   } finally {
     busy = false;
     sendBtn.disabled = false;
@@ -318,22 +371,58 @@ quickPrompts.addEventListener("click", (event) => {
   const chip = event.target.closest(".prompt-chip");
   if (!chip) return;
   sendMessage(chip.textContent);
-  chip.blur();
+});
+
+messagesEl.addEventListener("click", (event) => {
+  const card = event.target.closest(".hero-card");
+  if (!card) return;
+  const title = card.querySelector(".hero-card-title");
+  if (title) sendMessage(title.textContent);
 });
 
 resetBtn.addEventListener("click", () => {
   if (busy) return;
   threadId = makeThreadId();
   threadPill.textContent = "thread · " + threadId.replace("thread-", "");
-  messagesEl.innerHTML = `
-    <div class="welcome-card">
-      <div class="welcome-avatar">☀️</div>
-      <div class="welcome-body">
-        <p class="welcome-title">已开启新对话</p>
-        <p class="welcome-text">告诉我你的位置或城市，我会基于实时数据给出准确的天气报告。</p>
-      </div>
-    </div>`;
+  messagesEl.innerHTML = initialWelcomeHTML;
+  switchView("chat");
   input.focus();
 });
+
+/* ---------- 知识库 ---------- */
+async function loadKnowledge() {
+  knowledgeBody.innerHTML = '<div class="loading-text">正在加载知识库…</div>';
+  try {
+    const data = await fetchJSON("/api/knowledge");
+    const cards = (data.docs || [])
+      .map(
+        (doc) =>
+          '<article class="knowledge-card"><div class="knowledge-card-head"><div><div class="knowledge-city">' +
+          escapeHtml(doc.title) +
+          '</div><div class="knowledge-meta">' +
+          escapeHtml(doc.filename) +
+          '</div></div><span class="knowledge-badge">' +
+          String(doc.chunks) +
+          ' 个片段</span></div><pre class="knowledge-content">' +
+          escapeHtml(doc.content) +
+          "</pre></article>"
+      )
+      .join("");
+    knowledgeBody.innerHTML =
+      '<div class="stat-grid" style="grid-template-columns: repeat(2, minmax(0, 1fr));">' +
+      '<div class="stat-card"><div class="stat-label">收录文档</div><div class="stat-value">' +
+      String(data.total_docs ?? 0) +
+      '</div><div class="stat-hint">智能体根据问题自主检索</div></div>' +
+      '<div class="stat-card"><div class="stat-label">切分片段</div><div class="stat-value">' +
+      String(data.total_chunks ?? 0) +
+      '</div><div class="stat-hint">chunk_size=350, overlap=50</div></div>' +
+      "</div>" +
+      '<div class="knowledge-grid">' +
+      cards +
+      "</div>";
+  } catch (err) {
+    knowledgeBody.innerHTML = '<div class="error-text">加载失败：' + escapeHtml(err.message || String(err)) + "</div>";
+  }
+}
 
 input.focus();
