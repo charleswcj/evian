@@ -1,52 +1,66 @@
-"""工具层单元测试（不依赖模型，不访问真实网络）。"""
+"""数据工作区工具层单元测试（临时工作区，不访问真实网络）。"""
 
-import urllib.parse
+import pytest
 
-from agent.tools import weather
+from agent.tools import file_tools
 from agent.tools.knowledge import search_knowledge
 
-
-def test_weather_city_suffix_and_format(monkeypatch):
-    """带“市”后缀的城市名应去掉后缀再地理编码，并格式化返回天气。"""
-    geocode_names = []
-
-    def fake_http_get_json(url, direct=False):
-        parsed = urllib.parse.urlparse(url)
-        query = urllib.parse.parse_qs(parsed.query)
-        if "geocoding" in url:
-            name = query.get("name", [""])[0]
-            geocode_names.append(name)
-            if name != "深圳":
-                return {"results": []}
-            return {"results": [{"name": "深圳", "latitude": 22.54, "longitude": 114.05}]}
-        return {
-            "current": {
-                "temperature_2m": 18.5,
-                "relative_humidity_2m": 60,
-                "weather_code": 3,
-                "wind_speed_10m": 8.2,
-            }
-        }
-
-    monkeypatch.setattr(weather, "http_get_json", fake_http_get_json)
-
-    result = weather.get_weather_for_location.invoke({"city": "深圳市"})
-    assert geocode_names == ["深圳市", "深圳"]
-    assert "深圳：阴" in result
-    assert "18.5°C" in result
-    assert "相对湿度 60%" in result
+SAMPLE_CSV = "地区,销售额,销量\n华东,128000,320\n华南,96000,240\n华北,87000,218\n"
 
 
-def test_knowledge_search_hits_shenzhen():
-    """知识检索命中深圳文档并带出来源。"""
-    result = search_knowledge.invoke("深圳冬天穿什么")
-    assert "knowledge/cities/shenzhen.md" in result
-    assert "深圳" in result
+@pytest.fixture()
+def workspace(tmp_path, monkeypatch):
+    """把数据工作区指向临时目录，避免污染真实数据。"""
+    ws = tmp_path / "data_workspace"
+    ws.mkdir()
+    monkeypatch.setattr(file_tools, "DATA_ROOT", ws)
+    (ws / "销售.csv").write_text(SAMPLE_CSV, encoding="utf-8")
+    return ws
 
 
-def test_weather_agent_exports_compatible():
-    """重构后 weather_agent 仍需对外导出 app.py 依赖的名字。"""
-    import weather_agent
+def test_upload_list_and_sandbox(workspace):
+    """上传、列目录正常，且阻止越界路径。"""
+    saved = file_tools.save_upload("", "notes.txt", "你好".encode("utf-8"))
+    assert saved == "notes.txt"
+    names = [entry["name"] for entry in file_tools.list_entries("")]
+    assert "notes.txt" in names
+    with pytest.raises(ValueError):
+        file_tools.resolve_path("../outside.txt")
 
-    for name in ("agent", "Context", "ResponseFormat", "claude_env"):
-        assert hasattr(weather_agent, name)
+
+def test_read_text_decodes_gbk(workspace):
+    """GB18030 编码的 CSV 能正确解码预览。"""
+    (workspace / "gbk.csv").write_bytes("地区,金额\n华东,100\n".encode("gb18030"))
+    content = file_tools.read_text_file("gbk.csv")
+    assert "华东" in content
+
+
+def test_analyze_dataset_summary(workspace):
+    """数据集分析返回行列数、字段类型与数值统计。"""
+    summary = file_tools._analyze_dataset("销售.csv")
+    assert "行数：3，列数：3" in summary
+    assert "销售额" in summary
+    assert "均值" in summary
+
+
+def test_search_file_content(workspace):
+    """在文本/CSV 中按关键词搜索并返回上下文。"""
+    (workspace / "政策.txt").write_text("第一条 年假：入职满一年享受5天年假。\n第二条 病假需要证明。", encoding="utf-8")
+    result = file_tools._search_file_content("政策.txt", "年假")
+    assert "第 1 行" in result
+    assert "5天年假" in result
+
+
+def test_knowledge_search_hits_data_guide():
+    """知识检索命中平台指南文档并带出来源。"""
+    result = search_knowledge.invoke("怎么创建文件夹")
+    assert "knowledge/guides/" in result
+
+
+def test_data_agent_single_agent_with_autonomous_knowledge():
+    """单一智能体同时包含文件工具与知识库工具，由模型自主决定调用。"""
+    import data_agent
+
+    tool_names = {tool.name for tool in data_agent.TOOLS}
+    assert {"list_files", "read_file", "search_file_content", "analyze_dataset", "search_knowledge"} <= tool_names
+    assert data_agent.get_agent() is data_agent.agent
