@@ -70,16 +70,16 @@
 
   <!-- 标题 -->
   <text x="330" y="148" font-family="'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif" font-size="26" font-weight="600" fill="#6ee7ff" letter-spacing="6">LANGCHAIN · LANGGRAPH · DEEPSEEK</text>
-  <text x="326" y="222" font-family="'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif" font-size="68" font-weight="800" fill="url(#title)">Aurora Weather Agent</text>
-  <text x="330" y="274" font-family="'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif" font-size="23" fill="#93a1c4">会调用工具、记得上下文、给出准确天气的智能体</text>
+  <text x="326" y="222" font-family="'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif" font-size="68" font-weight="800" fill="url(#title)">Aurora Data Agent</text>
+  <text x="330" y="274" font-family="'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif" font-size="23" fill="#93a1c4">会解析文件、引用溯源、自主检索知识库的数据工作区助手</text>
 
   <!-- 底部装饰标签 -->
   <g font-family="'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif" font-size="16" fill="#dbe7ff">
     <rect x="330" y="300" width="150" height="34" rx="17" fill="#6ee7ff" fill-opacity="0.12" stroke="#6ee7ff" stroke-opacity="0.35" />
-    <text x="352" y="322">🛠️ Tool Calling</text>
+    <text x="352" y="322">📎 File Parsing</text>
     <rect x="496" y="300" width="170" height="34" rx="17" fill="#a78bfa" fill-opacity="0.12" stroke="#a78bfa" stroke-opacity="0.35" />
-    <text x="518" y="322">🧠 Conversation Memory</text>
+    <text x="518" y="322">🔎 Citations</text>
     <rect x="682" y="300" width="160" height="34" rx="17" fill="#ff9f7a" fill-opacity="0.12" stroke="#ff9f7a" stroke-opacity="0.35" />
-    <text x="704" y="322">📦 Structured Output</text>
+    <text x="704" y="322">📚 BM25 Knowledge</text>
   </g>
 </svg>
