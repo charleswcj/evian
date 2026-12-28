@@ -1,21 +1,23 @@
-"""Aurora Weather Agent 的 Web 服务入口。"""
+"""Aurora Data Agent 的 Web 服务入口（精简版：对话 + 文件上传解析 + 可选 RAG 知识库）。"""
 
 import json
+import re
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-import weather_agent as wa
+import data_agent as da
+from agent.tools import file_tools
+from agent.tools.knowledge import GUIDE_TITLES, KNOWLEDGE_DIR, load_chunks
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
-# ToolStrategy 会把结构化输出也伪装成一次工具调用，前端不展示这个内部步骤
-INTERNAL_TOOLS = {wa.ResponseFormat.__name__}
+INTERNAL_TOOLS = {da.ResponseFormat.__name__}
 
-app = FastAPI(title="Aurora Weather Agent", version="1.0.0")
+app = FastAPI(title="Aurora Data Agent", version="3.0.0")
 
 
 class ChatRequest(BaseModel):
@@ -24,8 +26,6 @@ class ChatRequest(BaseModel):
     message: str
     thread_id: str = "demo"
     user_id: str = "1"
-    latitude: float | None = None
-    longitude: float | None = None
 
 
 def message_text(content) -> str:
@@ -38,16 +38,65 @@ def message_text(content) -> str:
     return str(content)
 
 
-def build_reply(structured) -> dict:
-    """整理结构化输出为前端使用的 reply 对象。"""
+def normalize_optional(value) -> str | None:
+    """规范可选字符串字段，把 null/空串转为 None。"""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if text.lower() in ("none", "null", ""):
+        return None
+    return text
+
+
+def last_ai_text(messages: list) -> str:
+    """兜底提取最后一条 AIMessage 的文本内容（模型偶尔未走结构化输出时使用）。"""
+    for msg in reversed(messages or []):
+        if type(msg).__name__ != "AIMessage":
+            continue
+        content = msg.content
+        if isinstance(content, list):
+            text = "".join(
+                block.get("text", "")
+                for block in content
+                if isinstance(block, dict) and block.get("type") == "text"
+            ).strip()
+        else:
+            text = str(content).strip()
+        if text:
+            return text
+    return ""
+
+
+def normalize_citations(value) -> list[str]:
+    """规范引用来源列表，并补全「:第N行」「#第N页」格式。"""
+    if not value:
+        return []
+    if isinstance(value, str):
+        value = [value]
+    result = []
+    for item in value:
+        text = str(item).strip()
+        if not text or text.lower() in ("none", "null"):
+            continue
+        if re.match(r"^.+?:\d+$", text):
+            path, number = text.rsplit(":", 1)
+            text = f"{path}:第{number}行"
+        elif re.match(r"^.+?#\d+$", text):
+            path, number = text.rsplit("#", 1)
+            text = f"{path}#第{number}页"
+        result.append(text)
+    return result
+
+
+def build_reply(structured, messages: list | None = None) -> dict:
+    """整理结构化输出为前端使用的 reply 对象；缺少结构化结果时回退到模型文本。"""
     if structured is None:
-        return {"answer": "未生成结构化回答，请稍后重试。", "weather_conditions": None}
-    conditions = getattr(structured, "weather_conditions", None)
-    if str(conditions).strip().lower() in ("none", "null", ""):
-        conditions = None
+        fallback = last_ai_text(messages or [])
+        return {"answer": fallback or "未生成回答，请稍后重试。", "details": None, "citations": []}
     return {
         "answer": getattr(structured, "answer", str(structured)),
-        "weather_conditions": conditions,
+        "details": normalize_optional(getattr(structured, "details", None)),
+        "citations": normalize_citations(getattr(structured, "citations", None)),
     }
 
 
@@ -106,7 +155,7 @@ class AnswerStreamExtractor:
 
 
 def extract_steps(messages: list) -> list[dict]:
-    """把本轮新增消息整理成前端可播放的工具调用轨迹。"""
+    """把本轮新增消息整理成工具调用轨迹。"""
     steps: list[dict] = []
     for msg in messages:
         kind = type(msg).__name__
@@ -115,13 +164,7 @@ def extract_steps(messages: list) -> list[dict]:
                 name = tool_call.get("name", "")
                 if name in INTERNAL_TOOLS:
                     continue
-                steps.append(
-                    {
-                        "type": "tool_call",
-                        "name": name,
-                        "args": tool_call.get("args", {}),
-                    }
-                )
+                steps.append({"type": "tool_call", "name": name, "args": tool_call.get("args", {})})
         elif kind == "ToolMessage":
             name = getattr(msg, "name", "")
             if name in INTERNAL_TOOLS:
@@ -130,76 +173,99 @@ def extract_steps(messages: list) -> list[dict]:
     return steps
 
 
-def get_history(config: dict) -> list:
-    """读取某个 thread 已有的历史消息，失败时返回空列表。"""
-    try:
-        state = wa.agent.get_state(config)
-        return list(state.values.get("messages", []))
-    except Exception:
-        return []
+def knowledge_overview() -> dict:
+    """汇总知识库文档与片段数。"""
+    chunks = load_chunks()
+    counts: dict[str, int] = {}
+    for chunk in chunks:
+        source = chunk.metadata.get("source", "")
+        counts[source] = counts.get(source, 0) + 1
+
+    docs = []
+    for md_file in sorted(KNOWLEDGE_DIR.glob("*.md")):
+        source = f"knowledge/guides/{md_file.name}"
+        docs.append(
+            {
+                "title": GUIDE_TITLES.get(md_file.stem, md_file.stem),
+                "filename": source,
+                "chunks": counts.get(source, 0),
+                "content": md_file.read_text(encoding="utf-8"),
+            }
+        )
+    return {"total_docs": len(docs), "total_chunks": len(chunks), "docs": docs}
 
 
 @app.get("/api/health")
 def health() -> dict:
     """健康检查。"""
-    return {"status": "ok", "model": wa.claude_env.get("ANTHROPIC_MODEL", "")}
+    return {"status": "ok", "app": "Aurora Data Agent", "model": da.claude_env.get("ANTHROPIC_MODEL", "")}
 
 
+@app.get("/api/knowledge")
+def knowledge() -> dict:
+    """返回知识库文档与统计。"""
+    return knowledge_overview()
+
+
+@app.post("/api/files/upload")
+async def upload_file_api(path: str = "", file: UploadFile = File(...)) -> dict:
+    """上传文件到数据工作区，供对话解析。"""
+    content = await file.read()
+    if len(content) > 20 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="文件大小不能超过 20MB")
+    try:
+        saved = file_tools.save_upload(path, file.filename or "upload.bin", content)
+        return {"ok": True, "path": saved}
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# ---------- 智能体对话 ----------
 @app.post("/api/chat")
 def chat(req: ChatRequest) -> dict:
-    """调用天气智能体并返回结构化结果与工具调用轨迹。"""
+    """非流式对话接口。"""
     if not req.message.strip():
         raise HTTPException(status_code=400, detail="消息不能为空")
 
     config = {"configurable": {"thread_id": req.thread_id}}
-    history_before = get_history(config)
-
+    agent = da.get_agent()
     try:
-        result = wa.agent.invoke(
+        result = agent.invoke(
             {"messages": [{"role": "user", "content": req.message}]},
             config=config,
-            context=wa.Context(
-                user_id=req.user_id,
-                latitude=req.latitude,
-                longitude=req.longitude,
-            ),
+            context=da.Context(user_id=req.user_id),
         )
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"智能体调用失败: {exc}") from exc
 
-    structured = result.get("structured_response")
-    reply = build_reply(structured)
-
-    all_messages = list(result.get("messages", []))
-    new_messages = all_messages[len(history_before):]
     return {
-        "reply": reply,
-        "steps": extract_steps(new_messages),
+        "reply": build_reply(result.get("structured_response"), result.get("messages", [])),
+        "steps": extract_steps(result.get("messages", [])),
         "thread_id": req.thread_id,
     }
 
 
 @app.post("/api/chat/stream")
 def chat_stream(req: ChatRequest) -> StreamingResponse:
-    """流式调用天气智能体：实时推送工具调用、工具结果与答案增量。"""
+    """流式对话：推送工具调用、结果与答案增量。"""
     if not req.message.strip():
         raise HTTPException(status_code=400, detail="消息不能为空")
 
     config = {"configurable": {"thread_id": req.thread_id}}
-    context = wa.Context(user_id=req.user_id, latitude=req.latitude, longitude=req.longitude)
+    context = da.Context(user_id=req.user_id)
+    agent = da.get_agent()
 
     def generate():
         extractor = AnswerStreamExtractor()
         collecting_answer = False
         try:
-            for mode, data in wa.agent.stream(
+            for mode, data in agent.stream(
                 {"messages": [{"role": "user", "content": req.message}]},
                 config=config,
                 context=context,
                 stream_mode=["messages", "updates"],
             ):
                 if mode == "updates":
-                    # 模型节点完成一步后拿到完整的工具调用参数，再推给前端
                     for update in data.values():
                         if not isinstance(update, dict):
                             continue
@@ -228,7 +294,7 @@ def chat_stream(req: ChatRequest) -> StreamingResponse:
                 for chunk in getattr(msg, "tool_call_chunks", None) or []:
                     name = chunk.get("name")
                     args = chunk.get("args") or ""
-                    if name == wa.ResponseFormat.__name__:
+                    if name == da.ResponseFormat.__name__:
                         collecting_answer = True
                         continue
                     if name:
@@ -238,9 +304,13 @@ def chat_stream(req: ChatRequest) -> StreamingResponse:
                         if delta:
                             yield sse_event("delta", {"text": delta})
 
-            state = wa.agent.get_state(config)
-            structured = state.values.get("structured_response")
-            yield sse_event("final", {"reply": build_reply(structured), "thread_id": req.thread_id})
+            state = agent.get_state(config)
+            values = state.values
+            structured = values.get("structured_response")
+            yield sse_event(
+                "final",
+                {"reply": build_reply(structured, values.get("messages", [])), "thread_id": req.thread_id},
+            )
         except Exception as exc:  # noqa: BLE001
             yield sse_event("error", {"message": f"智能体调用失败: {exc}"})
 
