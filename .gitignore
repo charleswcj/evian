@@ -20,3 +20,10 @@ Thumbs.db
 # 本地实验与测试缓存
 scratch/
 .pytest_cache/
+
+# 数据平台运行时目录
+storage/
+data_workspace/
+
+# 评测报告产物
+eval/reports/
