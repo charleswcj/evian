@@ -111,9 +111,13 @@ function switchView(view) {
 }
 
 sidebarNav.addEventListener("click", (event) => {
-  const item = event.target.closest(".nav-item");
-  if (!item) return;
-  switchView(item.dataset.view);
+  const link = event.target.closest("a.nav-item");
+  if (!link) return;
+  closeSidebar();
+  if (!link.dataset.view) return; // 数据看台等跨页面标签交给浏览器跳转
+  event.preventDefault();
+  switchView(link.dataset.view);
+  history.replaceState(null, "", "/assistant?view=" + link.dataset.view);
 });
 
 /* ---------- 对话渲染 ---------- */
@@ -425,4 +429,6 @@ async function loadKnowledge() {
   }
 }
 
+const initialView = new URLSearchParams(window.location.search).get("view");
+if (initialView === "knowledge") switchView("knowledge");
 input.focus();
