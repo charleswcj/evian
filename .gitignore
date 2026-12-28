@@ -27,3 +27,6 @@ data_workspace/
 
 # 评测报告产物
 eval/reports/
+
+# 数据目录本地数据库
+data_catalog/

@@ -1,4 +1,4 @@
-"""Aurora Data Agent 的 Web 服务入口（精简版：对话 + 文件上传解析 + 可选 RAG 知识库）。"""
+"""Aurora 数据平台入口：数据目录与血缘工作台 + 数据工作区助手。"""
 
 import json
 import re
@@ -12,12 +12,14 @@ from pydantic import BaseModel
 import data_agent as da
 from agent.tools import file_tools
 from agent.tools.knowledge import GUIDE_TITLES, KNOWLEDGE_DIR, load_chunks
+from catalog.router import router as catalog_router
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 INTERNAL_TOOLS = {da.ResponseFormat.__name__}
 
-app = FastAPI(title="Aurora Data Agent", version="3.0.0")
+app = FastAPI(title="Aurora Data Platform", version="4.0.0")
+app.include_router(catalog_router)
 
 
 class ChatRequest(BaseModel):
@@ -323,8 +325,20 @@ def chat_stream(req: ChatRequest) -> StreamingResponse:
 
 @app.get("/")
 def index() -> FileResponse:
-    """返回前端页面。"""
-    return FileResponse(STATIC_DIR / "index.html")
+    """返回数据目录与血缘工作台页面。"""
+    return FileResponse(
+        STATIC_DIR / "catalog.html",
+        headers={"Cache-Control": "no-store, max-age=0"},
+    )
+
+
+@app.get("/assistant")
+def assistant_page() -> FileResponse:
+    """返回数据工作区助手页面。"""
+    return FileResponse(
+        STATIC_DIR / "index.html",
+        headers={"Cache-Control": "no-store, max-age=0"},
+    )
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

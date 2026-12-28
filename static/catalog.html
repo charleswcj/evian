@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>数据看台 · Aurora Data Catalog</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/static/catalog.css?v=20261229a" />
+</head>
+<body>
+  <div class="workspace">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-logo">
+          <svg viewBox="0 0 28 28" width="22" height="22">
+            <path fill="#ffffff" d="M14 1.5c.7 6.2 4.8 10.3 11 11-6.2.7-10.3 4.8-11 11-.7-6.2-4.8-10.3-11-11 6.2-.7 10.3-4.8 11-11z" />
+          </svg>
+        </span>
+        <div>
+          <div class="brand-title">Aurora Catalog</div>
+          <div class="brand-sub">元数据目录 · 表级血缘</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <a class="nav-item active" href="/"><span class="nav-icon">📊</span><span class="nav-text">数据看台</span></a>
+        <a class="nav-item" href="/assistant?view=chat"><span class="nav-icon">💬</span><span class="nav-text">对话助手</span></a>
+        <a class="nav-item" href="/assistant?view=knowledge"><span class="nav-icon">📚</span><span class="nav-text">知识库</span></a>
+      </nav>
+
+      <div class="sidebar-section-label">库表目录</div>
+      <div class="search-box">
+        <span class="search-icon">🔍</span>
+        <input id="search-input" type="text" placeholder="搜索库名 / 表名，如 fin_otc" autocomplete="off" />
+      </div>
+
+      <div class="filters">
+        <select id="layer-filter"><option value="">全部分层</option></select>
+        <select id="domain-filter"><option value="">全部域</option></select>
+      </div>
+
+      <div class="list-title">
+        <span>库表列表</span>
+        <span id="table-total" class="count-pill">0</span>
+      </div>
+      <div class="table-list" id="table-list"></div>
+
+      <div class="sidebar-footer">
+        <div class="meta-stats" id="meta-stats">加载中…</div>
+        <div class="footer-actions">
+          <button class="btn ghost" id="conn-open-btn" type="button">数据库连接</button>
+          <button class="btn ghost" id="refresh-btn" type="button">刷新</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="main-header">
+        <div class="table-heading">
+          <div class="table-name" id="current-name">请选择一张表</div>
+          <div class="table-badges" id="current-badges"></div>
+        </div>
+        <div class="header-actions">
+          <span class="updated-at" id="updated-at"></span>
+          <button class="icon-btn" id="theme-btn" type="button" title="切换主题" aria-label="切换主题">
+            <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <circle cx="12" cy="12" r="4.2" />
+              <path d="M12 2.5v2.2M12 19.3v2.2M4.2 12H2M22 12h-2.2M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6" />
+            </svg>
+            <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <nav class="tabs" id="tabs">
+        <button class="tab active" type="button" data-tab="overview">概览</button>
+        <button class="tab" type="button" data-tab="columns">列信息</button>
+        <button class="tab" type="button" data-tab="tasks">任务记录</button>
+        <button class="tab" type="button" data-tab="lineage">血缘</button>
+      </nav>
+
+      <section class="tab-panel active" id="panel-overview">
+        <div id="overview-body" class="panel-body"></div>
+      </section>
+      <section class="tab-panel" id="panel-columns">
+        <div id="columns-body" class="panel-body"></div>
+      </section>
+      <section class="tab-panel" id="panel-tasks">
+        <div id="tasks-body" class="panel-body"></div>
+      </section>
+      <section class="tab-panel" id="panel-lineage">
+        <div class="lineage-toolbar">
+          <div class="segmented" id="mode-toggle">
+            <button class="seg-btn active" type="button" data-mode="direct">直连</button>
+            <button class="seg-btn" type="button" data-mode="indirect">含间接</button>
+          </div>
+          <label class="depth-label">深度
+            <select id="depth-select">
+              <option value="2">2 层</option>
+              <option value="3" selected>3 层</option>
+              <option value="4">4 层</option>
+              <option value="5">5 层</option>
+            </select>
+          </label>
+          <button class="btn" id="relayout-btn" type="button">层内重排</button>
+          <div class="legend">
+            <span class="legend-item"><i class="dot layer-collect"></i>采集层</span>
+            <span class="legend-item"><i class="dot layer-mid"></i>中台</span>
+            <span class="legend-item"><i class="dot layer-app"></i>应用层</span>
+            <span class="legend-item"><i class="line process"></i>加工</span>
+            <span class="legend-item"><i class="line sync"></i>同步</span>
+          </div>
+          <span class="lineage-stats" id="lineage-stats"></span>
+        </div>
+        <div class="graph-wrap">
+          <div id="cy" class="cy"></div>
+          <div class="graph-empty" id="graph-empty">选择左侧任意表查看血缘关系</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 数据库连接弹窗 -->
+  <div class="modal-backdrop" id="conn-modal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <span>连接真实数据库</span>
+        <button class="icon-close" id="conn-close-btn" type="button">✕</button>
+      </div>
+      <form class="modal-body" id="conn-form">
+        <div class="import-section">
+          <h4>连接信息</h4>
+          <p class="hint">连接信息只保存在本地 data_catalog/connection.json（已 gitignore），不会上传。Navicat 只是客户端，这里填写的是它里面连接的数据库地址。</p>
+          <label class="conn-row">数据库类型
+            <select id="conn-type">
+              <option value="mysql">MySQL</option>
+              <option value="postgres">PostgreSQL</option>
+              <option value="sqlite">SQLite</option>
+              <option value="sqlserver">SQL Server</option>
+            </select>
+          </label>
+          <div class="conn-grid" id="conn-network-fields">
+            <label class="conn-row">主机
+              <input id="conn-host" type="text" placeholder="127.0.0.1" />
+            </label>
+            <label class="conn-row">端口
+              <input id="conn-port" type="number" placeholder="3306" />
+            </label>
+            <label class="conn-row">用户名
+              <input id="conn-username" type="text" placeholder="root" />
+            </label>
+            <label class="conn-row">密码
+              <input id="conn-password" type="password" placeholder="已保存则留空" autocomplete="new-password" />
+            </label>
+          </div>
+          <label class="conn-row"><span id="conn-database-label">数据库名</span>
+            <div class="conn-db-row">
+              <input id="conn-database" type="text" list="conn-db-list" placeholder="数据库名（不是 Navicat 连接名）" />
+              <button class="btn" id="conn-load-db-btn" type="button">获取库列表</button>
+            </div>
+            <datalist id="conn-db-list"></datalist>
+          </label>
+          <label class="conn-check">
+            <input id="conn-include-views" type="checkbox" checked />
+            解析数据库视图 SQL，自动生成「视图 ← 源表」血缘
+          </label>
+          <div class="conn-actions">
+            <button class="btn" id="conn-test-btn" type="button">测试连接</button>
+            <button class="btn primary" id="conn-save-btn" type="submit">保存并同步表结构</button>
+            <button class="btn" id="conn-clear-btn" type="button">清除已保存连接</button>
+          </div>
+          <div class="import-result" id="conn-result"></div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/vendor/cytoscape.min.js"></script>
+  <script src="/static/vendor/dagre.min.js"></script>
+  <script src="/static/vendor/cytoscape-dagre.js"></script>
+  <script src="/static/catalog.js?v=20261229a"></script>
+</body>
+</html>
