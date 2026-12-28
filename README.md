@@ -1,4 +1,4 @@
-![Aurora Data Agent](docs/banner.svg)
+![Aurora Data Agent 界面](docs/screenshot.png)
 
 # Aurora Data Agent
 
