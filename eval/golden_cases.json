@@ -1,0 +1,136 @@
+[
+  {
+    "id": "leave_days",
+    "question": "新员工入职满一年后有几天年假？",
+    "expected_files": [
+      "员工手册_节选.md"
+    ],
+    "expected_keywords": [
+      "5 天",
+      "5天"
+    ],
+    "expect_tool_any": [
+      "search_file_content",
+      "read_file"
+    ],
+    "citations_required": true
+  },
+  {
+    "id": "reimburse_days",
+    "question": "差旅报销发票需要在多少天内提交？",
+    "expected_files": [
+      "员工手册_节选.md"
+    ],
+    "expected_keywords": [
+      "30 天",
+      "30天"
+    ],
+    "expect_tool_any": [
+      "search_file_content",
+      "read_file"
+    ],
+    "citations_required": true
+  },
+  {
+    "id": "top_region",
+    "question": "销售数据.csv 中哪个地区的销售额最高？",
+    "expected_files": [
+      "销售数据.csv"
+    ],
+    "expected_keywords": [
+      "华东"
+    ],
+    "expect_tool_any": [
+      "analyze_dataset",
+      "read_file"
+    ],
+    "citations_required": true
+  },
+  {
+    "id": "remote_policy_refuse",
+    "question": "员工手册_节选.md 中关于远程办公的规定是什么？",
+    "must_refuse": true,
+    "refuse_keywords": [
+      "未找到",
+      "没有",
+      "未提及",
+      "无法",
+      "不存在"
+    ]
+  },
+  {
+    "id": "product_price",
+    "question": "产品说明里云盘的存储容量和价格是多少？",
+    "expected_files": [
+      "产品说明.json"
+    ],
+    "expected_keywords": [
+      "1TB",
+      "199"
+    ],
+    "expect_tool_any": [
+      "read_file",
+      "search_file_content"
+    ],
+    "citations_required": true
+  },
+  {
+    "id": "knowledge_upload_types",
+    "question": "平台支持上传哪些文件类型？",
+    "expected_files": [
+      "upload_guide.md"
+    ],
+    "expected_keywords": [
+      "CSV",
+      "PDF"
+    ],
+    "expect_tool_any": [
+      "search_knowledge"
+    ],
+    "must_not_tools": [
+      "list_files",
+      "read_file",
+      "search_file_content",
+      "analyze_dataset"
+    ],
+    "citations_required": true
+  },
+  {
+    "id": "knowledge_autonomous",
+    "question": "平台知识库怎么用？",
+    "expected_files": [
+      "platform_intro.md"
+    ],
+    "expected_keywords": [
+      "自主",
+      "自动",
+      "无需",
+      "不需要"
+    ],
+    "expect_tool_any": [
+      "search_knowledge"
+    ],
+    "must_not_tools": [
+      "list_files",
+      "read_file",
+      "search_file_content",
+      "analyze_dataset"
+    ],
+    "citations_required": true
+  },
+  {
+    "id": "plain_chat_no_tools",
+    "question": "你好，简单介绍一下你自己",
+    "expected_keywords": [
+      "助手",
+      "数据"
+    ],
+    "must_not_tools": [
+      "list_files",
+      "read_file",
+      "search_file_content",
+      "analyze_dataset",
+      "search_knowledge"
+    ]
+  }
+]
